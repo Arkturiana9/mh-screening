@@ -1,0 +1,22 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+.venv/
+venv/
+.ipynb_checkpoints/
+.env
+
+# модели и данные в git не храним
+models/*
+!models/README.md
+*.onnx
+*.onnx.data
+*.zip
+*.npy
+data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm

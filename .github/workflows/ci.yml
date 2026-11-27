@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  tests:
+    name: pytest + coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Установка зависимостей
+        run: pip install -r requirements-dev.txt
+
+      - name: Тесты с покрытием (порог 60%)
+        run: pytest --cov=app --cov-report=term-missing --cov-report=xml --cov-fail-under=60
+
+      - name: Таблица покрытия в Summary
+        if: always()
+        run: |
+          echo "## Покрытие тестами" >> "$GITHUB_STEP_SUMMARY"
+          python -m coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Сохранить coverage.xml
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-xml
+          path: coverage.xml
+
+  docker:
+    name: Сборка Docker-образа
+    needs: tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Проверка docker-compose.yml
+        run: docker compose config
+
+      - name: Сборка образа
+        run: docker build -t mh-screening:ci .
+
+      - name: Smoke-тест контейнера (без модели)
+        run: |
+          docker run -d --name mh -p 8000:8000 -e MH_REQUIRE_MODEL=0 mh-screening:ci
+          for i in $(seq 1 30); do
+            if curl -s http://localhost:8000/health > health.json; then break; fi
+            sleep 1
+          done
+          docker logs mh
+          cat health.json
+          grep -q no_model health.json
+          curl -sf http://localhost:8000/ > /dev/null
+          curl -sf http://localhost:8000/docs > /dev/null
+          docker rm -f mh
+
+      - name: Размер образа
+        run: docker image ls mh-screening:ci

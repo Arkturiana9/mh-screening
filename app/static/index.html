@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Анализ текста</title>
+<style>
+  body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:#f4f6f8;color:#1f2933;margin:0}
+  .wrap{max-width:720px;margin:0 auto;padding:24px 16px}
+  h1{font-size:22px;margin:0 0 4px}
+  .sub{color:#61707d;margin:0 0 16px;font-size:14px}
+  .card{background:#fff;border-radius:12px;padding:18px;box-shadow:0 1px 3px rgba(0,0,0,.08);margin-bottom:16px}
+  textarea{width:100%;box-sizing:border-box;min-height:150px;font:inherit;padding:10px;border:1px solid #cbd2d9;border-radius:8px;resize:vertical}
+  .row{display:flex;justify-content:space-between;align-items:center;margin-top:10px;gap:12px;flex-wrap:wrap}
+  button{background:#2563eb;color:#fff;border:0;border-radius:8px;padding:10px 18px;font:inherit;cursor:pointer}
+  button:disabled{opacity:.5;cursor:default}
+  button.sec{background:#e4e7eb;color:#1f2933;padding:6px 14px}
+  .count,.note{color:#61707d;font-size:13px}
+  .badge{display:inline-block;padding:6px 12px;border-radius:999px;font-weight:600}
+  .ok{background:#dcfce7;color:#166534}.warn{background:#fef3c7;color:#92400e}.bad{background:#fee2e2;color:#991b1b}
+  .bar{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:14px}
+  .bar .name{width:160px}.bar .val{width:48px;text-align:right}
+  .track{flex:1;background:#e4e7eb;border-radius:4px;height:10px;overflow:hidden}
+  .fill{height:100%;background:#2563eb}
+  .alert{background:#fee2e2;border-radius:8px;padding:10px 12px;margin-top:12px;font-size:14px}
+  .error{background:#fee2e2;color:#991b1b}
+  .hidden{display:none}
+  .mid{background:#e0e7ff;color:#3730a3}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Анализ текста на признаки тревожности и депрессии</h1>
+  <p class="sub">Учебный проект на основе модели ruBERT. Результат не является медицинским диагнозом.</p>
+
+  <div class="card">
+    <textarea id="text" maxlength="5000" placeholder="Опишите своими словами, как вы себя чувствуете в последнее время…"></textarea>
+    <div class="row">
+      <span class="count" id="count">0 / 5000</span>
+      <button id="go">Проанализировать</button>
+    </div>
+    <p class="note">Текст и результат анализа сохраняются на сервере, чтобы оценивать качество модели.
+      Не указывайте имя, телефон, адрес и другие личные данные. Модель учитывает примерно первые 100 слов.</p>
+  </div>
+
+  <div class="card error hidden" id="err"></div>
+
+  <div class="card hidden" id="res">
+    <div>Результат: <span id="badge" class="badge"></span></div>
+    <p id="summary"></p>
+    <div id="bars"></div>
+    <p class="note hidden" id="trunc">Текст длинный: модель проанализировала только его начало.</p>
+    <div class="alert hidden" id="crisis">
+      Если вам сейчас тяжело или появляются мысли причинить себе вред, пожалуйста, не оставайтесь с этим
+      в одиночку: поговорите с близким человеком или обратитесь к специалисту. Экстренная помощь: <b>112</b>.
+    </div>
+    <div class="row" id="fb">
+      <span class="note">Вы согласны с результатом?</span>
+      <span><button class="sec" id="yes">Да</button> <button class="sec" id="no">Нет</button></span>
+    </div>
+    <p class="note" id="fbdone"></p>
+    <p class="note" id="meta"></p>
+  </div>
+</div>
+
+<script>
+const NAMES = {Anxiety: "Тревожность", Depression: "Депрессия", Normal: "Норма", Suicidal: "Суицидальные мысли"};
+const $ = id => document.getElementById(id);
+let lastId = null;
+
+$("text").addEventListener("input", () => $("count").textContent = $("text").value.length + " / 5000");
+
+function showErr(msg) { $("err").textContent = msg; $("err").classList.remove("hidden"); }
+
+$("go").onclick = async () => {
+  const text = $("text").value.trim();
+  if (!text) { showErr("Введите текст."); return; }
+  $("err").classList.add("hidden");
+  $("go").disabled = true; $("go").textContent = "Анализ…";
+  try {
+    const r = await fetch("/predict", {method: "POST",
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify({text})});
+    if (!r.ok) throw new Error("сервер ответил " + r.status);
+    show(await r.json());
+  } catch (e) {
+    showErr("Не удалось получить ответ: " + e.message);
+  } finally {
+    $("go").disabled = false; $("go").textContent = "Проанализировать";
+  }
+};
+
+let THR = null;
+fetch("/health").then(r => r.json()).then(h => THR = h.threshold).catch(() => {});
+function show(d) {
+  lastId = d.id;
+  const cls = d["class"];
+  const p = d.probabilities;
+  const top = ["Anxiety", "Depression", "Suicidal"].reduce((a, b) => p[a] >= p[b] ? a : b);
+  const border = !d.is_disorder && p[top] > p.Normal;
+
+  if (border) {
+    $("badge").textContent = "Пограничный результат";
+    $("badge").className = "badge mid";
+    $("summary").textContent = `В тексте есть отдельные признаки (${NAMES[top].toLowerCase()}), ` +
+      "но их недостаточно, чтобы отнести его к группе риска. " +
+      "Если ваше состояние вас беспокоит, стоит обсудить его со специалистом.";
+  } else {
+    $("badge").textContent = NAMES[cls] || cls;
+    $("badge").className = "badge " + (cls === "Normal" ? "ok" : cls === "Suicidal" ? "bad" : "warn");
+    $("summary").textContent = d.is_disorder
+      ? "В тексте есть признаки, которые стоит обсудить со специалистом."
+      : "Выраженных признаков тревожности или депрессии не обнаружено.";
+  }
+
+  $("bars").innerHTML = Object.entries(p).map(([k, v]) =>
+    `<div class="bar"><span class="name">${NAMES[k] || k}</span>
+     <span class="track"><span class="fill" style="display:block;width:${(v * 100).toFixed(1)}%"></span></span>
+     <span class="val">${(v * 100).toFixed(0)}%</span></div>`).join("") +
+    `<p class="note">Это внутренние оценки модели, они не равны вероятности диагноза. ` +
+    `Решение принимается по оценке риска и порогу.</p>`;
+
+  $("trunc").classList.toggle("hidden", !d.truncated);
+  $("crisis").classList.toggle("hidden", !(cls === "Suicidal" || (border && top === "Suicidal")));
+  $("fb").classList.toggle("hidden", d.id == null);
+  $("yes").disabled = $("no").disabled = false;
+  $("fbdone").textContent = "";
+  $("meta").textContent = `Оценка риска: ${d.risk_score.toFixed(3)}` +
+    (THR != null ? ` (порог ${THR.toFixed(3)})` : "") +
+    (d.id != null ? ` · запись №${d.id}` : "");
+  $("res").classList.remove("hidden");
+}
+
+async function sendFb(verdict) {
+  $("yes").disabled = $("no").disabled = true;
+  try {
+    const r = await fetch("/feedback", {method: "POST",
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify({id: lastId, verdict})});
+    $("fbdone").textContent = r.ok ? "Спасибо, ответ сохранён." : "Не удалось сохранить ответ.";
+  } catch (e) { $("fbdone").textContent = "Не удалось сохранить ответ."; }
+}
+$("yes").onclick = () => sendFb("agree");
+$("no").onclick = () => sendFb("disagree");
+</script>
+</body>
+</html>

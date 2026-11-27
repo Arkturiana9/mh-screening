@@ -1,0 +1,14 @@
+.git
+.github
+tests
+notebooks
+deploy
+models
+data
+**/__pycache__
+.pytest_cache
+.coverage
+coverage.xml
+*.onnx
+*.zip
+*.sqlite*

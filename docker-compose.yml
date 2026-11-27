@@ -1,0 +1,23 @@
+# Локальный запуск: положите содержимое deploy_v3.zip в ./models и выполните
+#   docker compose up --build
+# Сервис: http://localhost:8000, документация API: http://localhost:8000/docs
+services:
+  mh-api:
+    build: .
+    image: mh-screening:latest
+    container_name: mh-api
+    ports:
+      - "8000:8000"
+    environment:
+      OMP_NUM_THREADS: "1"
+      MH_MODEL_DIR: /models
+      MH_DATA_DIR: /data
+      SAVE_TEXT: "1"
+    volumes:
+      - ./models:/models:ro
+      - mh-data:/data
+    mem_limit: 1800m
+    restart: unless-stopped
+
+volumes:
+  mh-data:
