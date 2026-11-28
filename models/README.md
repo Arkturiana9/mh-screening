@@ -1,6 +1,6 @@
 # Папка для модели (в git не хранится)
 
-Положите сюда содержимое deploy_v3.zip:
+По ссылке содержимое deploy_v3.zip:
 
 - model.onnx — ruBert-base fold 2, fp32, около 680 МБ
 - tokenizer.json (может лежать во вложенной папке tokenizer/)
