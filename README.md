@@ -20,6 +20,7 @@
     notebooks/      ноутбуки Colab: данные, обучение, оценка
     models/         сюда кладётся модель (в git не хранится)
     sql/            содержит слои, собранные в Colab: raw, cleaned, features, enriched
+    data/           содержит исходные данные 
     Dockerfile, docker-compose.yml, .github/workflows/ci.yml
 
 ## Модель
